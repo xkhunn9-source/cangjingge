@@ -162,13 +162,19 @@ function art(book,wide=false){
  return s+'</svg>';
 }
 const cover=(b,c='')=>`<div class="cover ${c}" aria-hidden="true">${art(b)}<b>${esc(b.title.slice(0,12))}</b><em></em></div>`;
-const full=b=>!!prefs.imports[b.id]||b.site==='own'||b.site==='pg';
+function localMatch(b){
+ if(prefs.imports[b.id]||b.site==='own'||b.site==='pg')return b;
+ const matches=Object.values(prefs.imports).filter(x=>x.site==='local'&&norm(x.title)===norm(b.title));
+ return matches.length===1?matches[0]:b
+}
+const full=b=>!!prefs.imports[localMatch(b).id]||b.site==='own'||b.site==='pg';
 const custom=b=>prefs.custom?.[b.id]??(b.site==='web'?[b.url]:[]);
-const availability=b=>prefs.imports[b.id]?'本机可读':full(b)?'阁内全文':custom(b).length?'自选网页':'待添加书源';
+const availability=b=>prefs.imports[localMatch(b).id]?'本机可读':full(b)?'阁内全文':custom(b).length?'自选网页':'暂无正文';
 const info=b=>[b.author,availability(b),b.status,b.words&&b.words+'万字'].filter(Boolean).map(esc).join(' · ');
 function readAction(b){
- if(full(b))return btn('read',prefs.progress[b.id]?'继续阅读':b.site==='pg'&&!prefs.imports[b.id]?'下载并阅读':'开始阅读',b.id,'btn main');
- return custom(b).length?btn('openSite','打开自选网页',b.id,'btn main'):btn('choose','添加书源',b.id,'btn main');
+ const target=localMatch(b);
+ if(full(b))return btn('read',prefs.progress[target.id]?'继续阅读':b.site==='pg'&&!prefs.imports[b.id]?'下载并阅读':'开始阅读',target.id,'btn main');
+ return custom(b).length?btn('openSite','阅读自选网页',b.id,'btn main'):btn('attach',svg('read')+'导入并阅读',b.id,'btn main');
 }
 const row=(b,description='')=>btn('detail',cover(b)+`<div class="fill"><h3>${esc(b.title)}</h3><div class="sub">${info(b)}</div>${description?'<p>'+esc(description)+'</p>':''}</div>`+svg('arrow'),b.id,'book');
 const title=(name,end='')=>'<div class="title"><h2>'+name+'</h2>'+end+'</div>';
@@ -241,7 +247,7 @@ function settings(){
 let offlineStatus='正在准备离线页面…';
 function statusUpdate(msg){offlineStatus=msg;if($('offline'))$('offline').textContent=msg}
 if('serviceWorker' in navigator){
- navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>statusUpdate('离线页面已就绪，已保存的书可以断网阅读。')).catch(()=>statusUpdate('离线页面未就绪，请联网重新打开。'))
+ navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(()=>navigator.serviceWorker.ready).then(()=>statusUpdate('离线页面已就绪，已保存的书可以断网阅读。')).catch(()=>statusUpdate('离线页面未就绪，请联网重新打开。'))
 }else statusUpdate('当前浏览器不支持离线页面。')
 function draw(top=false){
 
@@ -258,13 +264,13 @@ function closeModal(){ $('sheet').querySelector('iframe')?.remove();$('shade').h
 function hold(b){prefs.shelf[b.id]=b;save()}
 function detail(b){
  focusId=b.id;
- const id=b.id,here=prefs.imports[id]||b.site==='own';
+ const id=b.id,target=localMatch(b),here=prefs.imports[target.id]||b.site==='own';
 
  modal('书目详情',`<div class="flex">${cover(b,'lg')}<div class="fill"><h2>${esc(b.title)}</h2><div class="sub">${info(b)}</div><div class="tagline">${b.tags.map(t=>'<span>'+esc(t)+'</span>').join('')}</div></div></div>
- <div class="flex wrapline section actions">${readAction(b)}${custom(b).length?btn('choose','管理书源',id):''}${btn('shelf',prefs.shelf[id]?'移出书架':'加入书架',id)}</div>
- ${prefs.progress[id]?'<p class="muted">上回读到 '+esc(prefs.progress[id].chapter)+'</p>':''}
- ${!here?'<p class="muted">'+(b.site==='pg'?'保留原版声明，下载后可离线读。':custom(b).length?'网页由所选网站提供，不自动记录章节。':'仅有书目信息。可添加自己的书源，或导入本机文件。')+'</p>':''}
- ${!here&&b.site!=='pg'?btn('attach',svg('add')+'导入这本书的 TXT / EPUB，在阁内读',id,'small sourceNote'):''}
+ <div class="flex wrapline section actions">${readAction(b)}${custom(b).length?btn('choose','管理书源',id):!full(b)?btn('choose','添加书源',id):''}${btn('shelf',prefs.shelf[id]?'移出书架':'加入书架',id)}</div>
+ ${prefs.progress[target.id]?'<p class="muted">上回读到 '+esc(prefs.progress[target.id].chapter)+'</p>':''}
+ ${!here?'<p class="muted">'+(b.site==='pg'?'保留原版声明，下载后可离线读。':custom(b).length?'网页由所选网站提供，不自动记录章节。':'这本书还没有正文。可导入 TXT 或 EPUB 文件，也可添加自己的书源。')+'</p>':''}
+ ${target.id!==id?'<p class="muted">将打开本机同名文件《'+esc(target.title)+'》</p>':!here&&b.site!=='pg'&&custom(b).length?btn('attach',svg('add')+'导入这本书的 TXT / EPUB，在阁内读',id,'small sourceNote'):''}
  ${b.why?'<div class="section"><h3>为什么选它</h3><p>'+esc(b.why)+'</p></div><div class="section"><h3>读前提醒</h3><p>'+esc(b.warn)+'</p></div>':''}
  ${b.site==='fan'&&b.why?'<div class="card"><h3>养书池</h3><p class="muted">'+esc(b.snapshot||'2026-12-13')+' 快照 · 最近更新 '+esc(b.updated)+' · '+esc(b.words)+' 万字</p>'+(b.chapter?'<details><summary>查看最新章名</summary>'+esc(b.chapter)+'</details>':'')+btn('check','同步站点记录',id,'small')+(prefs.pool[id]?btn('unpool','移出养书池',id):'<div class="flex"><input id="goal" type="number" min="1" max="10000" value="'+(Math.ceil(+b.words/50)*50||100)+'" aria-label="目标万字数">'+btn('pool','万字后再读',id)+'</div>')+'</div>':''}
  ${prefs.imports[id]?.encoding?btn('recode','重新选择编码 · '+esc(prefs.imports[id].encoding),id,'banner'):''}
@@ -577,7 +583,7 @@ document.addEventListener('click',async e=>{
 });
 draw()
 const entry=new URLSearchParams(location.search).get('book');
-if(entry==='xuanjian')detail(byId['qi:玄鉴仙族']);
+if(entry==='xuanjian'){const b=byId['qi:玄鉴仙族'];if(full(b))read(localMatch(b)).catch(()=>detail(b));else detail(b)}
 if(entry==='rain')read(byId['own:rain']);
 if(entry==='xuanjian'||entry==='rain')history.replaceState(null,'',location.pathname);
 </script></body></html>
